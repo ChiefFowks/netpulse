@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")/.."
 : "${MAINTAINER:?Set MAINTAINER, e.g. MAINTAINER=\"Your Name <you@example.com>\"}"
 PKG=netpulse
-VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' packaging/app-builder.json | head -1)
+VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' app-builder.json | head -1)
 ARCH=${ARCH:-$(dpkg --print-architecture)}
 make build/netpulse
 ROOT=build/deb/${PKG}_${VER}_${ARCH}

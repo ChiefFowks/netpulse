@@ -1,53 +1,52 @@
 # Publishing NetPulse
 
-The flow is the same as Civ Zero: **GitHub** first (the source, public), then the **CardputerZero store** (the .deb,
-through M5Stack's `czdev` tool).
+There are two places to publish: **GitHub** (the public source code) and the **CardputerZero store** (the .deb
+package, uploaded with M5Stack's `czdev` tool). Do GitHub first.
 
-## 0. Check your details (once)
-- `LICENSE`: the copyright line says `TheWebWard`. Change it if you want another name.
-- `packaging/app-builder.json`: `source_repo` is `https://github.com/ChiefFowks/netpulse` and the author is
-  `ChiefFowks` / `TheWebWard`, copied from Civ Zero. Change them if needed.
+The store listing is in `app-builder.json` at the project root (`czdev` looks for it in the folder you run it
+from). It already passes the store's metadata policy check: summary, categories (System Tools, Security), six
+320x170 screenshots, a 256 px icon (`packaging/store-icon.png`), MIT licence, share code `NPLS`, permissions, and
+Chinese and Japanese titles.
 
-## 1. GitHub
-1. On github.com click **New repository**. Name it `netpulse`, set it **Public**, and do NOT tick "add a README".
-2. Unzip the project on your PC, open PowerShell in the folder and run:
+## 1. GitHub (on your PC)
+1. On github.com click **New repository**. Name it `netpulse`, set it **Public**, and do NOT add a README.
+2. Unzip the project to `C:\Users\<you>\netpulse`, then in PowerShell:
    ```
+   cd $HOME\netpulse
    git init
    git add .
-   git status
    git commit -m "NetPulse 1.0.0"
    git branch -M main
-   git remote add origin https://github.com/YOUR-NAME/netpulse.git
+   git remote add origin https://github.com/ChiefFowks/netpulse.git
    git push -u origin main
    ```
 
-## 2. Build the store package (on the CardputerZero)
+## 2. Build the .deb (on the CardputerZero)
 ```
-sudo apt install git git-lfs curl
-MAINTAINER="Your Name <you@example.com>" sh packaging/build-deb.sh
+sudo apt install -y git python3
+git clone https://github.com/ChiefFowks/netpulse.git ~/netpulse-release
+cd ~/netpulse-release
+MAINTAINER="Your Name <your-real-email>" sh packaging/build-deb.sh
 ```
-This writes `build/netpulse_1.0.0_<arch>.deb`. Use a real email address, because the store checks it.
+The Maintainer must be a real name and email. Placeholders such as `you@example.com` are rejected.
 
-## 3. Upload to the store (czdev)
+## 3. Publish to the store (on the CardputerZero)
 ```
-git clone https://github.com/m5stack/CardputerZero-AppBuilder
-cd CardputerZero-AppBuilder
-./czdev login
-./czdev bump --deb ~/netpulse/build/netpulse_1.0.0_*.deb
-./czdev publish --deb ~/netpulse/build/netpulse_1.0.0_*.deb
+git clone https://github.com/CardputerZero/CardputerZero-AppBuilder.git ~/CardputerZero-AppBuilder
+~/CardputerZero-AppBuilder/czdev login
+cd ~/netpulse-release
+~/CardputerZero-AppBuilder/czdev publish --deb build/netpulse_1.0.0_arm64.deb
 ```
-Preflight needs a `.desktop` file, a valid version, a size under the limit and at least one 320x170 screenshot. All
-of these are provided (`packaging/screenshots/`). The package is about 0.5 MB, most of it the vendor list.
-`app-builder.json` declares `"network": true`, because the app sends network traffic.
+`czdev login` prints a code. Enter it at github.com/login/device on any browser.
+`czdev publish` checks the package, uploads it and prints a pull-request link.
 
-The `postinst` script grants raw-network permission with `setcap`. If a store reviewer asks, the reason is: ARP
-sweep, DHCP discover and LLDP/CDP listening need `CAP_NET_RAW`, and the alternative would be running as root.
+**First release:** M5Stack merges a new app by hand. Record a short video of NetPulse running on the device (for
+example a Quick Check and the results screens) and post it as a comment on that pull request. Later version
+updates merge automatically.
 
 ## 4. Releasing an update
-1. Raise `version` in `packaging/app-builder.json` and `kVersion` in `app/main.cpp` (and the About screen text in
-   `app/ui.cpp`).
-2. Rebuild the .deb, then `czdev bump` and `czdev publish` again. To change only the store text or screenshots, use
-   `./czdev publish --meta-only`.
+1. Raise `version` in `app-builder.json` and `kVersion` in `app/main.cpp` (and the About screen in `app/ui.cpp`).
+2. Push to GitHub, pull on the device, rebuild the .deb, then run `czdev publish` again.
+   To change only the store text or images, run `czdev publish --meta-only`.
 
-To regenerate screenshots: `make shots && python3 tools/ppm2png.py build/shots`, then copy the PNGs you want into
-`packaging/screenshots/`.
+To regenerate screenshots: `make shots && python3 tools/ppm2png.py build/shots`.
