@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=NetPulse
+Exec=/usr/share/APPLaunch/bin/netpulse
+Terminal=false
+Icon=share/images/netpulse.png
+Type=Application

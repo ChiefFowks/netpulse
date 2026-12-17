@@ -1,0 +1,8 @@
+#!/bin/sh
+# Lets NetPulse send ARP/DHCP probes and hear LLDP/CDP without running as root (see README "Permissions").
+set -e
+BIN=/usr/share/APPLaunch/bin/netpulse
+if [ -x "$BIN" ] && command -v setcap >/dev/null 2>&1; then
+  setcap cap_net_raw,cap_net_admin+eip "$BIN" || echo "netpulse: could not grant raw-network permission; ARP, DHCP and switch-port tests will be limited"
+fi
+exit 0

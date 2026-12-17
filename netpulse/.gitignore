@@ -1,0 +1,4 @@
+build/
+*.o
+*.deb
+__pycache__/
