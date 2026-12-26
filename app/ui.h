@@ -52,6 +52,7 @@ class App {
   bool hasResults() const { return haveResults_; }
   const Results& results() const { return res_; }
   bool quitRequested() const { return quit_; }
+  bool escHeld() const { return escDownAt_ != 0; }
 
  private:
   // navigation
@@ -124,7 +125,9 @@ class App {
   Plan lastPlan_ = Plan::Quick;
   std::string lastReport_;
   int detailIdx_ = 0;
-  int wifiBand_ = 2;                                 // band shown on the Wi-Fi tab
+  int wifiBand_ = 2;
+  uint32_t escDownAt_ = 0;                           // when Esc went down (hold Esc = exit), 0 = not held
+  static constexpr uint32_t kEscHoldMs = 1500;                                 // band shown on the Wi-Fi tab
   std::unique_ptr<RunSnapshot> fakeRun_;
   std::vector<MonitorSample> fakeMon_;
   Monitor::Stats fakeMonStats_;

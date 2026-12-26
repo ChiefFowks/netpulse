@@ -136,9 +136,12 @@ std::vector<KeyEvent> Keyboard::poll() {
     ssize_t n = ::read(fd_, ev, sizeof ev);
     if (n <= 0) break;
     for (size_t i = 0; i < static_cast<size_t>(n) / sizeof(input_event); i++)
-      if (ev[i].type == EV_KEY && (ev[i].value == 1 || ev[i].value == 2)) {
+      if (ev[i].type == EV_KEY) {
         KeyEvent e = map(ev[i].code);
-        if (e.key != Key::None) out.push_back(e);
+        if (e.key == Key::None) continue;
+        if (ev[i].value == 0) { if (e.key == Key::Back) { e.release = true; out.push_back(e); } continue; }
+        e.repeat = ev[i].value == 2;
+        out.push_back(e);
       }
   }
   return out;
@@ -187,7 +190,7 @@ std::vector<uint8_t> wavBytes(const std::vector<int16_t>& pcm, int rate) {
 }
 
 Speaker::Speaker(std::string device) { devices_.push_back(std::move(device)); devices_.push_back("default"); }
-Speaker::~Speaker() { if (pid_ > 0) { ::kill(pid_, SIGTERM); ::waitpid(pid_, nullptr, 0); } }
+Speaker::~Speaker() { if (pid_ > 0) { ::kill(pid_, SIGKILL); ::waitpid(pid_, nullptr, WNOHANG); } }
 void Speaker::reap() {
   if (pid_ <= 0) return;
   int st = 0;
@@ -199,7 +202,7 @@ void Speaker::reap() {
 void Speaker::play(Tone t, int volume) {
   reap();
   if (volume <= 0) return;
-  if (pid_ > 0) { ::kill(pid_, SIGTERM); ::waitpid(pid_, nullptr, 0); pid_ = 0; }
+  if (pid_ > 0) { ::kill(pid_, SIGKILL); ::waitpid(pid_, nullptr, WNOHANG); pid_ = 0; }   // never block the UI on a stuck aplay
   std::string file = "/tmp/netpulse-tone-" + std::to_string(static_cast<int>(t)) + "-" + std::to_string(volume) + ".wav";
   struct stat st;
   if (::stat(file.c_str(), &st) != 0) {

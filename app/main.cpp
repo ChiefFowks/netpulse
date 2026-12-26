@@ -18,7 +18,7 @@ using namespace np;
 
 static volatile sig_atomic_t g_stop = 0;
 static void onSignal(int) { g_stop = 1; }
-static const char* kVersion = "1.0.0";
+static const char* kVersion = "1.0.1";
 
 static uint32_t monoMs() { return static_cast<uint32_t>(nowMs()); }
 
@@ -176,5 +176,12 @@ int main(int argc, char** argv) {
   }
   if (!ppm.empty()) { app.render(canvas, monoMs()); canvas.savePpm(ppm); }
   saveConfig(configPath, cfg);
+  // Hand the screen and keyboard back now. Background tests (a Wi-Fi rescan, a speed test, a port scan)
+  // stop at their next check; if any takes longer than 1.5 s, leave anyway rather than look frozen.
+  canvas.clear(rgb(0, 0, 0));
+  fb.present(canvas);
+  kb.close();
+  fb.close();
+  std::thread([]() { std::this_thread::sleep_for(std::chrono::milliseconds(1500)); std::_Exit(0); }).detach();
   return 0;
 }

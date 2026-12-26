@@ -8,7 +8,12 @@
 namespace np {
 
 enum class Key : uint8_t { None, Up, Down, Left, Right, Enter, Back, Tab, Char };
-struct KeyEvent { Key key = Key::None; char ch = 0; };   // ch: lower-case letter/digit for shortcuts (also set for Char)
+struct KeyEvent {
+  Key key = Key::None;
+  char ch = 0;            // lower-case letter/digit for shortcuts (also set for Char)
+  bool repeat = false;    // auto-repeat while the key is held down
+  bool release = false;   // key let go (reported for Back only, to time "hold Esc to exit")
+};
 
 class Framebuffer {
  public:

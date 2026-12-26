@@ -1,6 +1,6 @@
 {
   "package_name": "netpulse",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "app_name": "NetPulse",
   "bin_name": "netpulse",
   "description": "Network diagnostics: plug in Ethernet, get a health score, plain-English fixes or full technical detail",

@@ -31,7 +31,7 @@ App::App(AppConfig& cfg, const std::string& dataDir, const OuiDb& oui) : cfg_(cf
 App::~App() { runner_.cancel(); monitor_.stop(); server_.stop(); }
 
 bool App::animating() const {
-  return screen_ == Screen::Splash || screen_ == Screen::Running || screen_ == Screen::Monitor || now_ < toastUntil_ + 300 ||
+  return escDownAt_ != 0 || screen_ == Screen::Splash || screen_ == Screen::Running || screen_ == Screen::Monitor || now_ < toastUntil_ + 300 ||
          (screen_ == Screen::Home && !status.carrier && !status.wifi);
 }
 
@@ -142,6 +142,15 @@ void App::handleKey(const KeyEvent& k, uint32_t nowMs) {
   now_ = nowMs;
   Key key = k.key;
   char ch = k.ch;
+  // Hold Esc = exit (the CardputerZero convention). Track press/release; never act on key repeats except
+  // for moving around lists, or a held Esc would flip dialogs open and shut many times a second.
+  if (key == Key::Back) {
+    if (k.release) { escDownAt_ = 0; return; }
+    if (k.repeat) { if (!escDownAt_) escDownAt_ = nowMs; return; }
+    escDownAt_ = nowMs ? nowMs : 1;
+  } else if (k.release) return;
+  else escDownAt_ = 0;   // any other key means Esc is no longer being held
+  if (k.repeat && key != Key::Up && key != Key::Down && key != Key::Left && key != Key::Right) return;
   // modal confirm
   if (confirm_) {
     if (key == Key::Enter || ch == 'y') {
@@ -281,17 +290,27 @@ void App::handleKey(const KeyEvent& k, uint32_t nowMs) {
 
 void App::tick(uint32_t nowMs) {
   now_ = nowMs;
+  if (escDownAt_ && nowMs - escDownAt_ >= kEscHoldMs && !quit_) {
+    escDownAt_ = 0;
+    confirm_ = 0;
+    runner_.cancel();
+    quit_ = true;
+    emit(UiEvent::Quit);
+    return;
+  }
   if (screen_ == Screen::Splash && splashUntil_ == 0) splashUntil_ = nowMs + 1500;
   if (screen_ == Screen::Splash && nowMs >= splashUntil_) screen_ = cfg_.acceptedNotice ? Screen::Home : Screen::Welcome;
   if (runner_.takeFinished()) {
     runner_.join();
     RunSnapshot s = runner_.snapshot();
     if (s.cancelled) {
+      if (confirm_ == 2) confirm_ = 0;
       if (screen_ == Screen::Running) screen_ = Screen::Home;
       toast_ = "Test stopped";
       toastUntil_ = nowMs + 2000;
       return;
     }
+    if (confirm_ == 2) confirm_ = 0;   // "Stop the test?" is moot once the test has finished
     res_ = s.r;
     haveResults_ = true;
     lastReport_ = s.reportPath;
@@ -456,6 +475,15 @@ void App::render(Canvas& c, uint32_t nowMs) {
     c.textC(kW / 2, y + 2, toast_, fSmall(), th::text);
   }
   if (confirm_) drawConfirm(c);
+  if (escDownAt_ && nowMs - escDownAt_ > 250) {
+    float f = std::min(1.f, static_cast<float>(nowMs - escDownAt_) / kEscHoldMs);
+    int w = 150, h = 24, x = (kW - w) / 2, y = 8;
+    c.fillRound(x, y, w, h, 12, th::raised);
+    c.strokeRound(x, y, w, h, 12, 1, th::border);
+    c.arc(x + 14, y + 12, 6, 2.2f, 0, 360, th::surface2);
+    c.arc(x + 14, y + 12, 6, 2.2f, 0, 360 * f, th::bad);
+    c.text(x + 27, y + 4, "Keep holding to exit", fSmall(), th::text);
+  }
 }
 
 void App::drawSplash(Canvas& c, uint32_t nowMs) {
@@ -1281,7 +1309,7 @@ void App::drawSettings(Canvas& c) {
 void App::drawHelp(Canvas& c) {
   drawStatusBar(c, "Keys", now_);
   struct K { const char* k; const char* d; } keys[] = {
-      {"Arrows", "Move (also F X Z C)"}, {"OK", "Select (Enter or Space)"}, {"Esc", "Back (also ` or Del)"},
+      {"Arrows", "Move (also F X Z C)"}, {"OK", "Select (Enter or Space)"}, {"Esc", "Back, hold to exit"},
       {"Q", "Quick Check"}, {"A", "Full Audit"}, {"D", "Devices"}, {"W", "Wi-Fi survey"}, {"M", "Live monitor"},
       {"R", "Results / re-run"}, {"S", "Settings / share"}, {"P", "Switch Home / Pro mode"}};
   int y = 22;
@@ -1299,7 +1327,7 @@ void App::drawHelp(Canvas& c) {
 void App::drawAbout(Canvas& c) {
   drawStatusBar(c, "About", now_);
   drawLogo(c, 10, 24, 30);
-  c.text(48, 22, "NetPulse 1.0.0", fTitle(), th::text);
+  c.text(48, 22, "NetPulse 1.0.1", fTitle(), th::text);
   c.text(48, 41, "Network diagnostics for M5Stack CardputerZero", fTiny(), th::text2);
   int y = 60;
   for (auto& l : Canvas::wrap("Tests link, LLDP/CDP, DHCP, ARP, ping, DNS, traceroute, MTU, IPv6, device discovery (mDNS, SSDP, NetBIOS), open services, Wi-Fi channels, speed and bufferbloat.", kW - 20, fTiny())) { c.text(10, y, l, fTiny(), th::text2); y += 12; }

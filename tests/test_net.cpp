@@ -4,6 +4,7 @@
 #include <cstring>
 #include <fstream>
 #include <string>
+#include <thread>
 #include "../app/config.h"
 #include "../app/ui.h"
 #include "../net/analyze.h"
@@ -383,6 +384,49 @@ static void testUi() {
   CHECK(true);
 }
 
+// Regression for the store report: "after pressing Esc to leave the DHCP Test screen, OK does nothing and holding
+// Esc does not close the app". Uses a real DHCP Test run.
+static void testDhcpEscRegression() {
+  OuiDb oui;
+  AppConfig cfg;
+  cfg.acceptedNotice = true;
+  cfg.proMode = true;
+  cfg.sound = false;
+  Canvas c;
+  App a(cfg, "/tmp/np-test-esc", oui);
+  uint32_t t = 2000;
+  a.tick(0); a.tick(t);
+  CHECK(a.screen() == Screen::Home);
+  for (int i = 0; i < 3; i++) a.handleKey({Key::Down, 0}, t);            // Quick, Full, Link -> DHCP Test
+  a.handleKey({Key::Enter, 0}, t);
+  CHECK(a.screen() == Screen::Running);
+  // Esc during the test, then let the test finish on its own before answering the dialog
+  a.handleKey({Key::Back, 0}, t);
+  a.handleKey({Key::Back, 0, false, true}, t);
+  for (int i = 0; i < 200 && a.screen() == Screen::Running; i++) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); t += 50; a.tick(t); a.render(c, t); }
+  CHECK(a.screen() == Screen::Results);
+  a.handleKey({Key::Back, 0}, t);                                         // a tap: press + a few repeats + release
+  for (int i = 0; i < 4; i++) a.handleKey({Key::Back, 0, true}, t += 30);
+  a.handleKey({Key::Back, 0, false, true}, t += 30);
+  a.tick(t);
+  CHECK(a.screen() == Screen::Home);
+  CHECK(!a.quitRequested());
+  a.render(c, t);
+  a.handleKey({Key::Enter, 0}, t);                                        // OK must respond
+  CHECK(a.screen() == Screen::Running);
+  // Holding Esc from anywhere exits within the hold time, even mid-test
+  a.handleKey({Key::Back, 0}, t);
+  for (int i = 0; i < 40 && !a.quitRequested(); i++) { t += 50; a.handleKey({Key::Back, 0, true}, t); a.tick(t); a.render(c, t); }
+  CHECK(a.quitRequested());
+  // A short tap must never exit
+  App b(cfg, "/tmp/np-test-esc", oui);
+  b.tick(0); b.tick(2000);
+  b.handleKey({Key::Back, 0}, 3000);
+  b.handleKey({Key::Back, 0, false, true}, 3100);
+  b.tick(6000);
+  CHECK(!b.quitRequested());
+}
+
 int main() {
   testDns();
   testDhcp();
@@ -396,6 +440,7 @@ int main() {
   testWifiFindings();
   testConfigReport();
   testUi();
+  testDhcpEscRegression();
   std::printf("%d checks, %d failed\n", g_checks, g_fail);
   return g_fail ? 1 : 0;
 }

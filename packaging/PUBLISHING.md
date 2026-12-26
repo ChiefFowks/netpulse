@@ -44,6 +44,9 @@ cd ~/netpulse-release
 example a Quick Check and the results screens) and post it as a comment on that pull request. Later version
 updates merge automatically.
 
+GitHub limits videos in comments to **10 MB**. Keep the clip short (30-45 s), or shrink it first, for example
+with ffmpeg: `ffmpeg -i in.mp4 -vf scale=-2:720 -c:v libx264 -crf 30 -an out.mp4`.
+
 ## 4. Releasing an update
 1. Raise `version` in `app-builder.json` and `kVersion` in `app/main.cpp` (and the About screen in `app/ui.cpp`).
 2. Push to GitHub, pull on the device, rebuild the .deb, then run `czdev publish` again.

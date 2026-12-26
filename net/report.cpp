@@ -193,7 +193,7 @@ bool writeJsonReport(const Results& r, const std::string& path) {
   if (!f) return false;
   auto S = [](const std::string& s) { return "\"" + jsonEscape(s) + "\""; };
   auto D = [](double v) { return std::isfinite(v) ? fmt("%.2f", v) : std::string("null"); };
-  f << "{\n  \"app\": \"NetPulse\", \"version\": \"1.0.0\",\n";
+  f << "{\n  \"app\": \"NetPulse\", \"version\": \"1.0.1\",\n";
   f << "  \"started\": " << S(r.startedAt) << ", \"duration_s\": " << D(r.durationS) << ",\n";
   f << "  \"score\": " << r.overall << ", \"grade\": " << S(r.grade) << ",\n";
   f << "  \"interface\": {\"name\": " << S(r.iface.name) << ", \"wifi\": " << (r.viaWifi ? "true" : "false") << ", \"mac\": " << S(r.iface.mac) << ", \"ipv4\": " << S(r.iface.ipv4) << ", \"prefix\": " << r.iface.prefix << "},\n";
