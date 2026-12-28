@@ -170,6 +170,26 @@ double Pinger::echo(uint32_t dst, int timeoutMs, int payload, bool df, IcmpReply
   return -1;
 }
 
+static void finishStats(PingStats& st, const std::vector<double>& rtts) {
+  st.received = static_cast<int>(rtts.size());
+  if (rtts.empty()) return;
+  double sum = 0, jit = 0;
+  st.minMs = st.maxMs = rtts[0];
+  for (size_t i = 0; i < rtts.size(); i++) {
+    sum += rtts[i];
+    st.minMs = std::min(st.minMs, rtts[i]);
+    st.maxMs = std::max(st.maxMs, rtts[i]);
+    if (i) jit += std::fabs(rtts[i] - rtts[i - 1]);
+  }
+  st.avgMs = sum / static_cast<double>(rtts.size());
+  st.jitterMs = rtts.size() > 1 ? jit / static_cast<double>(rtts.size() - 1) : 0;
+  auto s = rtts;
+  std::sort(s.begin(), s.end());
+  st.p95Ms = s[std::min(s.size() - 1, static_cast<size_t>(std::ceil(0.95 * static_cast<double>(s.size()))) - 1)];
+}
+
+// Sends `count` echoes `intervalMs` apart and listens the whole time, so a reply that arrives after the next ping
+// went out (or up to timeoutMs after the last one) still counts as received, the way the standard ping tool does.
 PingStats pingHost(const std::string& target, const std::string& label, int count, int intervalMs, int timeoutMs, const Cancel& cancel) {
   PingStats st;
   st.target = target;
@@ -177,30 +197,76 @@ PingStats pingHost(const std::string& target, const std::string& label, int coun
   uint32_t ip;
   Pinger p;
   if (!parseIp(target, ip) || !p.open()) return st;
-  std::vector<double> rtts;
+  std::map<uint16_t, uint64_t> pending;   // seq -> send time (us)
+  std::map<uint16_t, double> got;         // seq -> rtt ms (ordered by seq for jitter)
+  auto drain = [&](uint64_t untilMs) {
+    IcmpReply r;
+    while (!cancel()) {
+      int left = static_cast<int>(untilMs > nowMs() ? untilMs - nowMs() : 0);
+      if (left <= 0 || pending.empty()) { if (left > 0) sleepMs(left); return; }
+      if (!p.recv(r, left)) return;
+      auto it = pending.find(r.seq);
+      if (r.kind != IcmpReply::Echo || it == pending.end() || r.from != ip) continue;
+      got[r.seq] = (r.atUs - it->second) / 1000.0;
+      pending.erase(it);
+    }
+  };
   for (int i = 0; i < count && !cancel(); i++) {
     uint64_t t0 = nowMs();
+    uint16_t seq = p.nextSeq();
     st.sent++;
-    double ms = p.echo(ip, timeoutMs);
-    if (ms >= 0) rtts.push_back(ms);
-    if (i + 1 < count) sleepMs(intervalMs - static_cast<int>(nowMs() - t0));
+    if (p.send(ip, seq)) pending[seq] = Pinger::nowUs();
+    drain(i + 1 < count ? t0 + static_cast<uint64_t>(intervalMs) : t0 + static_cast<uint64_t>(timeoutMs));
   }
-  st.received = static_cast<int>(rtts.size());
-  if (!rtts.empty()) {
-    double sum = 0, jit = 0;
-    st.minMs = st.maxMs = rtts[0];
-    for (size_t i = 0; i < rtts.size(); i++) {
-      sum += rtts[i];
-      st.minMs = std::min(st.minMs, rtts[i]);
-      st.maxMs = std::max(st.maxMs, rtts[i]);
-      if (i) jit += std::fabs(rtts[i] - rtts[i - 1]);
+  std::vector<double> rtts;
+  for (auto& kv : got) rtts.push_back(kv.second);
+  finishStats(st, rtts);
+  return st;
+}
+
+// Loss check that does not use ping: DNS questions over UDP, alternating between servers. Routers and providers
+// often throttle ping (ICMP) but not DNS, so this tells real packet loss apart from ping limiting.
+PingStats udpLossProbe(const std::vector<std::string>& servers, int count, int intervalMs, int timeoutMs, const Cancel& cancel) {
+  PingStats st;
+  st.label = "DNS (UDP)";
+  for (auto& s : servers) st.target += (st.target.empty() ? "" : " + ") + s;
+  std::vector<uint32_t> ips;
+  for (auto& s : servers) { uint32_t a; if (parseIp(s, a)) ips.push_back(a); }
+  int fd = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (fd < 0 || ips.empty()) { if (fd >= 0) ::close(fd); return st; }
+  static const char* names[] = {"cloudflare.com", "google.com", "wikipedia.org", "apple.com"};
+  uint16_t base = static_cast<uint16_t>(rnd32());
+  std::map<uint16_t, uint64_t> pending;
+  std::map<uint16_t, double> got;
+  uint8_t buf[1500];
+  auto drain = [&](uint64_t untilMs) {
+    while (!cancel()) {
+      int left = static_cast<int>(untilMs > nowMs() ? untilMs - nowMs() : 0);
+      if (left <= 0) return;
+      pollfd pf{fd, POLLIN, 0};
+      if (::poll(&pf, 1, left) <= 0) return;
+      ssize_t n = ::recv(fd, buf, sizeof buf, MSG_DONTWAIT);
+      DnsMessage m;
+      if (n <= 0 || !dnsParse(buf, static_cast<size_t>(n), m) || !m.response) continue;
+      auto it = pending.find(m.id);
+      if (it == pending.end()) continue;
+      got[m.id] = (Pinger::nowUs() - it->second) / 1000.0;
+      pending.erase(it);
     }
-    st.avgMs = sum / static_cast<double>(rtts.size());
-    st.jitterMs = rtts.size() > 1 ? jit / static_cast<double>(rtts.size() - 1) : 0;
-    auto s = rtts;
-    std::sort(s.begin(), s.end());
-    st.p95Ms = s[std::min(s.size() - 1, static_cast<size_t>(std::ceil(0.95 * static_cast<double>(s.size()))) - 1)];
+  };
+  for (int i = 0; i < count && !cancel(); i++) {
+    uint64_t t0 = nowMs();
+    uint16_t id = static_cast<uint16_t>(base + i);
+    auto q = dnsQuery(id, names[i % 4], DNS_A);
+    sockaddr_in a = sin4(ips[static_cast<size_t>(i) % ips.size()], 53);
+    st.sent++;
+    if (::sendto(fd, q.data(), q.size(), 0, reinterpret_cast<sockaddr*>(&a), sizeof a) > 0) pending[id] = Pinger::nowUs();
+    drain(i + 1 < count ? t0 + static_cast<uint64_t>(intervalMs) : t0 + static_cast<uint64_t>(timeoutMs));
   }
+  ::close(fd);
+  std::vector<double> rtts;
+  for (auto& kv : got) rtts.push_back(kv.second);
+  finishStats(st, rtts);
   return st;
 }
 

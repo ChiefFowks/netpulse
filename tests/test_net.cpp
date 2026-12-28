@@ -295,6 +295,29 @@ static void testFold() {
   CHECK(hasFinding(r, "Heavy packet loss to the internet", Severity::Critical));
 }
 
+static void testLivePing() {
+  PingStats p = pingHost("127.0.0.1", "loopback", 10, 50, 500, Cancel{});
+  CHECK(p.sent == 10 && p.received == 10);
+}
+
+static void testPingLimiting() {
+  Results r = demoResults(false);
+  r.internetPing.sent = 20; r.internetPing.received = 18;  // 2 of 20 pings lost (10%)
+  r.internetPing2.sent = 10; r.internetPing2.received = 9;  // 1 of 10
+  r.udpProbe = PingStats{"1.1.1.1 + 8.8.8.8", "DNS (UDP)", 16, 16, 9, 12, 20, 2, 18};
+  analyze(r);
+  CHECK(hasFinding(r, "Ping replies are being limited", Severity::Info));
+  CHECK(!hasFinding(r, "packet loss to the internet", Severity::Warn) && !hasFinding(r, "packet loss to the internet", Severity::Critical));
+  CHECK(hasFinding(r, "Internet responding well", Severity::Good));
+  r.udpProbe.received = 12;      // DNS loses 4 of 16 too: real loss
+  analyze(r);
+  CHECK(hasFinding(r, "Heavy packet loss to the internet", Severity::Critical));
+  r = demoResults(false);
+  r.udpProbe = PingStats{"1.1.1.1 + 8.8.8.8", "DNS (UDP)", 16, 13, 9, 12, 20, 2, 18};  // ping clean, DNS lossy
+  analyze(r);
+  CHECK(hasFinding(r, "packet loss to the internet", Severity::Warn) || hasFinding(r, "packet loss to the internet", Severity::Critical));
+}
+
 static void testWifiFindings() {
   Results r = demoResults(false);
   CHECK(hasFinding(r, "5 GHz channel 149 is a good choice", Severity::Good));
@@ -438,6 +461,8 @@ int main() {
   testInventory();
   testFold();
   testWifiFindings();
+  testPingLimiting();
+  testLivePing();
   testConfigReport();
   testUi();
   testDhcpEscRegression();

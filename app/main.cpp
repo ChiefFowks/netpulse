@@ -18,7 +18,7 @@ using namespace np;
 
 static volatile sig_atomic_t g_stop = 0;
 static void onSignal(int) { g_stop = 1; }
-static const char* kVersion = "1.0.1";
+static const char* kVersion = "1.0.2";
 
 static uint32_t monoMs() { return static_cast<uint32_t>(nowMs()); }
 

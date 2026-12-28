@@ -201,6 +201,7 @@ struct Results {
   DhcpInfo dhcp;
   ArpInfo arp;
   PingStats gatewayPing, internetPing, internetPing2;
+  PingStats udpProbe;            // DNS-over-UDP loss cross-check (not ping)
   DnsInfo dns;
   PathInfo path;
   Ipv6Info ipv6;

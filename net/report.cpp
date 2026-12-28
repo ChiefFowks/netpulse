@@ -143,8 +143,8 @@ bool writeHtmlReport(const Results& r, const std::string& path) {
       kv("Latency idle / loaded", num(r.speed.idleMs, 0) + " / " + num(std::max(r.speed.loadedDownMs, r.speed.loadedUpMs), 0) + " ms");
       kv("Bufferbloat grade", r.speed.bloatGrade);
     }
-    for (const PingStats* p : {&r.internetPing, &r.internetPing2})
-      if (p->sent) kv("Ping " + p->label + " (" + p->target + ")", fmt("%.1f ms avg, %.1f p95, %.1f jitter, %.0f%% loss", p->avgMs, p->p95Ms, p->jitterMs, p->lossPct()));
+    for (const PingStats* p : {&r.internetPing, &r.internetPing2, &r.udpProbe})
+      if (p->sent) kv((p == &r.udpProbe ? std::string("Loss check ") : std::string("Ping ")) + p->label + " (" + p->target + ")", fmt("%.1f ms avg, %.1f p95, %.1f jitter, %.0f%% loss", p->avgMs, p->p95Ms, p->jitterMs, p->lossPct()));
     f << "</div>";
   }
   if (!r.dns.resolvers.empty()) {
@@ -193,7 +193,7 @@ bool writeJsonReport(const Results& r, const std::string& path) {
   if (!f) return false;
   auto S = [](const std::string& s) { return "\"" + jsonEscape(s) + "\""; };
   auto D = [](double v) { return std::isfinite(v) ? fmt("%.2f", v) : std::string("null"); };
-  f << "{\n  \"app\": \"NetPulse\", \"version\": \"1.0.1\",\n";
+  f << "{\n  \"app\": \"NetPulse\", \"version\": \"1.0.2\",\n";
   f << "  \"started\": " << S(r.startedAt) << ", \"duration_s\": " << D(r.durationS) << ",\n";
   f << "  \"score\": " << r.overall << ", \"grade\": " << S(r.grade) << ",\n";
   f << "  \"interface\": {\"name\": " << S(r.iface.name) << ", \"wifi\": " << (r.viaWifi ? "true" : "false") << ", \"mac\": " << S(r.iface.mac) << ", \"ipv4\": " << S(r.iface.ipv4) << ", \"prefix\": " << r.iface.prefix << "},\n";
@@ -205,7 +205,7 @@ bool writeJsonReport(const Results& r, const std::string& path) {
   for (size_t i = 0; i < r.dhcp.servers.size(); i++) { auto& s = r.dhcp.servers[i]; f << (i ? ", " : "") << "{\"server\": " << S(s.serverId) << ", \"offer\": " << S(s.offeredIp) << ", \"router\": " << S(s.router) << ", \"lease_s\": " << s.leaseSeconds << ", \"reply_ms\": " << s.replyMs << "}"; }
   f << "],\n  \"ping\": [";
   bool first = true;
-  for (const PingStats* p : {&r.gatewayPing, &r.internetPing, &r.internetPing2}) {
+  for (const PingStats* p : {&r.gatewayPing, &r.internetPing, &r.internetPing2, &r.udpProbe}) {
     if (!p->sent) continue;
     f << (first ? "" : ", ") << "{\"target\": " << S(p->target) << ", \"label\": " << S(p->label) << ", \"sent\": " << p->sent << ", \"received\": " << p->received << ", \"avg_ms\": " << D(p->avgMs) << ", \"p95_ms\": " << D(p->p95Ms) << ", \"jitter_ms\": " << D(p->jitterMs) << "}";
     first = false;

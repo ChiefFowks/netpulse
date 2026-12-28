@@ -1080,9 +1080,9 @@ void App::tabSpeed(Canvas& c, int y0, int y1) {
     k.kv("Bufferbloat", s.bloatGrade, s.bloatGrade.empty() ? th::text : (s.bloatGrade[0] == 'A' || s.bloatGrade == "B") ? th::good : s.bloatGrade == "C" ? th::warn : th::bad);
     k.kv("Server", s.server);
   } else k.note(s.status == Status::NotRun ? "Not run " NP_DASH " use Speed & Bufferbloat" : s.note.empty() ? "Speed test failed" : s.note, th::text2);
-  for (const PingStats* p : {&res_.gatewayPing, &res_.internetPing, &res_.internetPing2}) {
+  for (const PingStats* p : {&res_.gatewayPing, &res_.internetPing, &res_.internetPing2, &res_.udpProbe}) {
     if (!p->sent) continue;
-    k.head("PING " + p->label + " " + p->target);
+    k.head(p == &res_.udpProbe ? "LOSS CHECK: DNS OVER UDP" : "PING " + p->label + " " + p->target);
     k.kv("Replies", fmt("%d / %d  (%.0f%% loss)", p->received, p->sent, p->lossPct()), p->lossPct() > 0 ? th::warn : th::good);
     if (p->ok()) {
       k.kv("Min/avg/max", fmt("%.1f / %.1f / %.1f ms", p->minMs, p->avgMs, p->maxMs));
@@ -1327,7 +1327,7 @@ void App::drawHelp(Canvas& c) {
 void App::drawAbout(Canvas& c) {
   drawStatusBar(c, "About", now_);
   drawLogo(c, 10, 24, 30);
-  c.text(48, 22, "NetPulse 1.0.1", fTitle(), th::text);
+  c.text(48, 22, "NetPulse 1.0.2", fTitle(), th::text);
   c.text(48, 41, "Network diagnostics for M5Stack CardputerZero", fTiny(), th::text2);
   int y = 60;
   for (auto& l : Canvas::wrap("Tests link, LLDP/CDP, DHCP, ARP, ping, DNS, traceroute, MTU, IPv6, device discovery (mDNS, SSDP, NetBIOS), open services, Wi-Fi channels, speed and bufferbloat.", kW - 20, fTiny())) { c.text(10, y, l, fTiny(), th::text2); y += 12; }

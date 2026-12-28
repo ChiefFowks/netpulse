@@ -167,12 +167,26 @@ void internet(Ctx& c) {
   // Loss judged over both targets together, and only on more than one lost packet: a single drop in 30 is noise.
   int sent = a.sent + b.sent, lost = (a.sent - a.received) + (b.sent - b.received);
   double loss = sent ? 100.0 * lost / sent : 0;
-  if (lost >= 3 && loss > 5) c.add(Severity::Critical, Category::Internet, "Heavy packet loss to the internet", fmt("%.0f%% of messages were lost. Expect stalls, buffering and dropped calls.", loss), "Restart the modem; if it continues, report packet loss to your provider.", pro);
-  else if (lost >= 2 && loss > 1) c.add(Severity::Warn, Category::Internet, "Some packet loss to the internet", fmt("%.0f%% of messages were lost.", loss), "Restart the modem and re-test at a different time of day.", pro);
+  // Cross-check with DNS over UDP: when ping loses packets but ordinary traffic does not, something on the path
+  // is throttling ping (common on cable gateways and some ISPs). That is not loss your apps will feel.
+  const PingStats& u = r.udpProbe;
+  int uLost = u.sent - u.received;
+  bool udpChecked = u.sent >= 10;
+  bool udpClean = udpChecked && uLost <= 1;
+  if (udpChecked) pro += fmt("; DNS/UDP check: %d/%d answered (%.0f%% loss)", u.received, u.sent, u.lossPct());
+  if (lost >= 2 && loss > 1 && udpClean) {
+    c.add(Severity::Info, Category::Internet, "Ping replies are being limited", fmt("%.0f%% of pings were dropped, but ordinary traffic to the same servers had no loss. Your router or provider limits ping, so this does not affect your apps.", loss),
+          "", pro);
+  } else {
+    // Real loss: use the worse of ping and DNS so a throttled ping can't hide it, and so DNS loss counts too.
+    if (udpChecked && u.lossPct() > loss) { lost = uLost; loss = u.lossPct(); }
+    if (lost >= 3 && loss > 5) c.add(Severity::Critical, Category::Internet, "Heavy packet loss to the internet", fmt("%.0f%% of messages were lost. Expect stalls, buffering and dropped calls.", loss), "Restart the modem; if it continues, report packet loss to your provider.", pro);
+    else if (lost >= 2 && loss > 1) c.add(Severity::Warn, Category::Internet, "Some packet loss to the internet", fmt("%.0f%% of messages were lost.", loss), "Restart the modem and re-test at a different time of day.", pro);
+  }
   if (m.avgMs > 150) c.add(Severity::Critical, Category::Internet, "Very high internet latency", fmt("Round trips take %s. Video calls and games will lag.", ms(m.avgMs).c_str()), "Check for big downloads or backups running, then restart the modem.", pro);
   else if (m.avgMs > 70) c.add(Severity::Warn, Category::Internet, "High internet latency", fmt("Round trips take %s (good is under 40 ms).", ms(m.avgMs).c_str()), "Pause large uploads/downloads and re-test.", pro);
   if (m.jitterMs > 20) c.add(Severity::Warn, Category::Internet, "Unsteady latency (jitter)", fmt("Delay varies by %s between messages, which makes calls choppy.", ms(m.jitterMs).c_str()), "Enable QoS/SQM on the router.", pro);
-  if (lost < 2 && m.avgMs <= 70 && m.jitterMs <= 20) c.good(Category::Internet, "Internet responding well", fmt("%s average to %s, %.1f%% loss.", ms(m.avgMs).c_str(), m.label.c_str(), loss), pro);
+  if ((lost < 2 || udpClean) && m.avgMs <= 70 && m.jitterMs <= 20) c.good(Category::Internet, "Internet responding well", udpClean && lost >= 2 ? fmt("%s average to %s, no loss on real traffic.", ms(m.avgMs).c_str(), m.label.c_str()) : fmt("%s average to %s, %.1f%% loss.", ms(m.avgMs).c_str(), m.label.c_str(), loss), pro);
 
   const DnsInfo& d = r.dns;
   if (d.status != Status::NotRun && !d.resolvers.empty()) {

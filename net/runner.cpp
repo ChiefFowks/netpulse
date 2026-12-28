@@ -211,12 +211,14 @@ void Runner::doGateway() {
   w_.arp.gatewayMac = arpResolve(w_.iface, gw, 900);
   w_.arp.gatewayVendor = oui_.lookup(w_.arp.gatewayMac);
   w_.networkId = w_.arp.gatewayMac;
-  phase("Checking for address conflicts", 0.2f);
+  // Latency first: the address-conflict probe asks "who has my address?", which makes some routers briefly forget
+  // where this device is, and replies sent in that moment would look like packet loss.
+  phase("Pinging the router", 0.2f);
+  w_.gatewayPing = pingHost(w_.arp.gatewayIp, "Router", 12, 300, 1000, c);
+  phase("Checking for address conflicts", 0.85f);
   bool ran = false;
   w_.arp.conflict = arpConflict(w_.iface, w_.arp.conflictMac, ran);
   w_.arp.status = Status::Pass;
-  phase("Pinging the router", 0.35f);
-  w_.gatewayPing = pingHost(w_.arp.gatewayIp, "Router", 12, 250, 800, c);
 }
 
 void Runner::doDhcp() {
@@ -228,10 +230,13 @@ void Runner::doInternet() {
   Cancel c{&cancel_};
   std::string t = opt_.pingTarget.empty() ? "1.1.1.1" : opt_.pingTarget;
   int n = plan_ == Plan::Ping ? 40 : 20;
-  phase("Pinging " + t, 0.1f);
-  w_.internetPing = pingHost(t, t == "1.1.1.1" ? "Cloudflare" : t, n, 150, 1000, c);
-  phase("Pinging 8.8.8.8", 0.7f);
-  w_.internetPing2 = pingHost("8.8.8.8", "Google", plan_ == Plan::Ping ? 20 : 10, 150, 1000, c);
+  // Paced at 4 per second per server: faster bursts get throttled by many routers and look like loss.
+  phase("Pinging " + t, 0.05f);
+  w_.internetPing = pingHost(t, t == "1.1.1.1" ? "Cloudflare" : t, n, 250, 1200, c);
+  phase("Pinging 8.8.8.8", 0.55f);
+  w_.internetPing2 = pingHost("8.8.8.8", "Google", plan_ == Plan::Ping ? 20 : 10, 250, 1200, c);
+  phase("Cross-checking loss with DNS traffic", 0.85f);
+  w_.udpProbe = udpLossProbe({t, "8.8.8.8"}, plan_ == Plan::Ping ? 30 : 16, 150, 1500, c);
 }
 
 void Runner::doDns() {

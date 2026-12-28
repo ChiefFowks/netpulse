@@ -45,6 +45,7 @@ class Pinger {
 };
 
 PingStats pingHost(const std::string& target, const std::string& label, int count, int intervalMs, int timeoutMs, const Cancel& cancel);
+PingStats udpLossProbe(const std::vector<std::string>& servers, int count, int intervalMs, int timeoutMs, const Cancel& cancel);
 int pathMtu(uint32_t dst, const Cancel& cancel);                 // largest unfragmented IPv4 packet, -1 unknown
 PathInfo traceroute(uint32_t dst, int maxHops, int rounds, const Cancel& cancel, const std::function<void(const PathInfo&)>& update);
 double ping6(const std::string& target, int timeoutMs);           // -1 if unreachable
